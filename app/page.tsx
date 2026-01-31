@@ -1,12 +1,159 @@
+"use client";
+
+import { useState, useEffect, useCallback, useRef } from "react";
+
+type GamePhase = "idle" | "playing" | "finished";
+
+const TARGET_TEXT =
+  "tudo existir circuito realizar tanto porque o chegar saber conseguir problema ficar isso parte pai vez certo pequeno achar tão trabalho poder circuito acreditar possível de pouco verdade tudo primeiro importante";
+
 export default function Home() {
-  const sampleText =
-    "tudo existir circuito realizar tanto porque o chegar saber conseguir problema ficar isso parte pai vez certo pequeno achar tão trabalho poder circuito acreditar possível de pouco verdade tudo primeiro importante";
+  const [phase, setPhase] = useState<GamePhase>("idle");
+  const [typedChars, setTypedChars] = useState("");
+  const [timeRemaining, setTimeRemaining] = useState(15);
+  const [pressedKeys, setPressedKeys] = useState<Set<string>>(new Set());
+  const [caretPos, setCaretPos] = useState({ left: 0, top: 0 });
+  const charRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const textContainerRef = useRef<HTMLParagraphElement>(null);
 
   const keyboardRows = [
     ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "←"],
     ["A", "S", "D", "F", "G", "H", "J", "K", "L", ";"],
     ["Z", "X", "C", "V", "B", "N", "M", ",", "."],
   ];
+
+  const resetGame = useCallback(() => {
+    setPhase("idle");
+    setTypedChars("");
+    setTimeRemaining(15);
+    setPressedKeys(new Set());
+  }, []);
+
+  // Keydown/keyup event handlers
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Track pressed keys for keyboard highlighting
+      setPressedKeys((prev) => new Set(prev).add(e.key.toUpperCase()));
+
+      // Tab to reset
+      if (e.key === "Tab") {
+        e.preventDefault();
+        resetGame();
+        return;
+      }
+
+      // Don't accept input if game is finished
+      if (phase === "finished") return;
+
+      // Ctrl+Backspace: delete to previous space or start
+      if (e.key === "Backspace" && e.ctrlKey) {
+        e.preventDefault();
+        setTypedChars((prev) => {
+          if (prev.length === 0) return prev;
+          // Find last space before current position
+          const trimmed = prev.trimEnd();
+          const lastSpaceIndex = trimmed.lastIndexOf(" ");
+          if (lastSpaceIndex === -1) return "";
+          return prev.slice(0, lastSpaceIndex + 1);
+        });
+        return;
+      }
+
+      // Backspace: delete single char
+      if (e.key === "Backspace") {
+        e.preventDefault();
+        setTypedChars((prev) => prev.slice(0, -1));
+        return;
+      }
+
+      // Don't accept more chars if text is complete
+      if (typedChars.length >= TARGET_TEXT.length) return;
+
+      // Accept printable characters
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+
+        // Start timer on first keypress
+        if (phase === "idle") {
+          setPhase("playing");
+        }
+
+        setTypedChars((prev) => prev + e.key);
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      setPressedKeys((prev) => {
+        const newSet = new Set(prev);
+        newSet.delete(e.key.toUpperCase());
+        return newSet;
+      });
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [phase, typedChars.length, resetGame]);
+
+  // Timer countdown
+  useEffect(() => {
+    if (phase !== "playing") return;
+
+    const interval = setInterval(() => {
+      setTimeRemaining((prev) => {
+        if (prev <= 1) {
+          setPhase("finished");
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [phase]);
+
+  // Check if text is complete
+  useEffect(() => {
+    if (phase === "playing" && typedChars.length >= TARGET_TEXT.length) {
+      setPhase("finished");
+    }
+  }, [phase, typedChars.length]);
+
+  // Update caret position
+  useEffect(() => {
+    const currentIndex = typedChars.length;
+    const charEl = charRefs.current[currentIndex];
+    const containerEl = textContainerRef.current;
+
+    if (charEl && containerEl) {
+      const charRect = charEl.getBoundingClientRect();
+      const containerRect = containerEl.getBoundingClientRect();
+      setCaretPos({
+        left: charRect.left - containerRect.left,
+        top: charRect.bottom - containerRect.top,
+      });
+    }
+  }, [typedChars.length]);
+
+  // Calculate results
+  const correctChars = typedChars
+    .split("")
+    .filter((char, i) => char === TARGET_TEXT[i]).length;
+  const wpm = Math.round((correctChars / 5) / 0.25);
+  const accuracy =
+    typedChars.length > 0
+      ? Math.round((correctChars / typedChars.length) * 100)
+      : 0;
+
+  const isKeyPressed = (key: string) => {
+    if (key === "←") return pressedKeys.has("BACKSPACE");
+    if (key === " ") return pressedKeys.has(" ");
+    return pressedKeys.has(key);
+  };
 
   return (
     <div className="min-h-screen bg-white font-[family-name:var(--font-poppins)]">
@@ -46,6 +193,18 @@ export default function Home() {
 
       {/* Main Content */}
       <main className="flex flex-col items-center px-12 pt-12">
+        {/* Timer Display - invisible until playing to preserve layout */}
+        <div className={`mb-6 ${phase === "playing" ? "visible" : "invisible"}`}>
+          <span
+            className={`text-4xl font-bold ${
+              timeRemaining <= 5 ? "text-red-500" : "text-gray-900"
+            }`}
+          >
+            {timeRemaining}
+          </span>
+          <span className="ml-1 text-gray-500">s</span>
+        </div>
+
         {/* Mode Toggle */}
         <div className="mb-8 flex rounded-full bg-gray-900 p-1">
           <button className="rounded-full bg-white px-6 py-2 text-sm font-medium text-gray-900">
@@ -56,12 +215,54 @@ export default function Home() {
           </button>
         </div>
 
-        {/* Text Display */}
-        <div className="mb-12 max-w-4xl text-center">
-          <p className="text-2xl font-medium leading-relaxed text-gray-900">
-            {sampleText}
-          </p>
-        </div>
+        {phase === "finished" ? (
+          /* Results Screen */
+          <div className="mb-12 text-center">
+            <h2 className="mb-6 text-3xl font-bold text-gray-900">Results</h2>
+            <div className="mb-8 flex gap-12">
+              <div>
+                <p className="text-5xl font-bold text-emerald-500">{wpm}</p>
+                <p className="text-sm text-gray-500">WPM</p>
+              </div>
+              <div>
+                <p className="text-5xl font-bold text-gray-900">{accuracy}%</p>
+                <p className="text-sm text-gray-500">Accuracy</p>
+              </div>
+            </div>
+            <p className="text-gray-500">
+              Press <span className="rounded bg-gray-200 px-2 py-1 font-mono">Tab</span> to restart
+            </p>
+          </div>
+        ) : (
+          /* Text Display */
+          <div className="mb-12 max-w-7xl text-center">
+            <p ref={textContainerRef} className="relative text-4xl font-normal leading-relaxed font-[family-name:var(--font-roboto-mono)]">
+              {TARGET_TEXT.split("").map((char, index) => {
+                let className = "text-gray-400"; // untyped
+                if (index < typedChars.length) {
+                  className =
+                    typedChars[index] === char
+                      ? "text-gray-900"
+                      : "text-red-500";
+                }
+                return (
+                  <span
+                    key={index}
+                    ref={(el) => { charRefs.current[index] = el; }}
+                    className={className}
+                  >
+                    {char}
+                  </span>
+                );
+              })}
+              {/* Animated caret */}
+              <span
+                className="pointer-events-none absolute h-0.5 w-5 bg-emerald-500 transition-all duration-100 ease-out"
+                style={{ left: caretPos.left, top: caretPos.top }}
+              />
+            </p>
+          </div>
+        )}
 
         {/* Virtual Keyboard */}
         <div className="flex flex-col items-center gap-2">
@@ -70,7 +271,11 @@ export default function Home() {
               {row.map((key) => (
                 <div
                   key={key}
-                  className="flex h-11 w-11 items-center justify-center rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-900"
+                  className={`flex h-11 w-11 items-center justify-center rounded-lg border text-sm font-medium transition-colors ${
+                    isKeyPressed(key)
+                      ? "border-gray-900 bg-gray-900 text-white"
+                      : "border-gray-300 bg-white text-gray-900"
+                  }`}
                 >
                   {key}
                 </div>
@@ -78,10 +283,27 @@ export default function Home() {
             </div>
           ))}
           {/* Space Bar */}
-          <div className="flex h-11 w-80 items-center justify-center rounded-lg border border-gray-300 bg-white">
-            <div className="h-0.5 w-12 rounded bg-gray-400" />
+          <div
+            className={`flex h-11 w-80 items-center justify-center rounded-lg border transition-colors ${
+              isKeyPressed(" ")
+                ? "border-gray-900 bg-gray-900"
+                : "border-gray-300 bg-white"
+            }`}
+          >
+            <div
+              className={`h-0.5 w-12 rounded ${
+                isKeyPressed(" ") ? "bg-white" : "bg-gray-400"
+              }`}
+            />
           </div>
         </div>
+
+        {/* Instructions */}
+        {phase === "idle" && (
+          <p className="mt-8 text-sm text-gray-500">
+            Start typing to begin • Press Tab to restart
+          </p>
+        )}
       </main>
     </div>
   );
