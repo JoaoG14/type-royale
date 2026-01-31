@@ -1,65 +1,116 @@
-import Image from "next/image";
-
 export default function Home() {
+  const sampleText =
+    "tudo existir circuito realizar tanto porque o chegar saber conseguir problema ficar isso parte pai vez certo pequeno achar tão trabalho poder circuito acreditar possível de pouco verdade tudo primeiro importante";
+
+  const keyboardRows = [
+    ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "←"],
+    ["A", "S", "D", "F", "G", "H", "J", "K", "L", ";"],
+    ["Z", "X", "C", "V", "B", "N", "M", ",", "."],
+  ];
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <div className="min-h-screen bg-white font-[family-name:var(--font-poppins)]">
+      {/* Header */}
+      <header className="flex items-center justify-between px-12 py-6">
+        {/* Logo */}
+        <div className="flex items-center gap-3">
+          <Logo3D />
+          <div className="flex items-center gap-2">
+            <span className="text-xl font-semibold leading-tight">
+              Type
+              <br />
+              Royale
+            </span>
+            <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-medium text-white">
+              beta
+            </span>
+          </div>
+        </div>
+
+        {/* Navigation */}
+        <nav className="flex items-center gap-10">
+          <a href="#" className="text-sm font-medium text-gray-900 hover:text-gray-600">
+            Play
+          </a>
+          <a href="#" className="text-sm font-medium text-gray-900 hover:text-gray-600">
+            Help
+          </a>
+          <a href="#" className="text-sm font-medium text-gray-900 hover:text-gray-600">
+            About
+          </a>
+          <a href="#" className="text-sm font-medium text-gray-900 hover:text-gray-600">
+            Settings
+          </a>
+        </nav>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex flex-col items-center px-12 pt-12">
+        {/* Mode Toggle */}
+        <div className="mb-8 flex rounded-full bg-gray-900 p-1">
+          <button className="rounded-full bg-white px-6 py-2 text-sm font-medium text-gray-900">
+            Practice
+          </button>
+          <button className="rounded-full px-6 py-2 text-sm font-medium text-white">
+            Multiplayer
+          </button>
+        </div>
+
+        {/* Text Display */}
+        <div className="mb-12 max-w-4xl text-center">
+          <p className="text-2xl font-medium leading-relaxed text-gray-900">
+            {sampleText}
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+        {/* Virtual Keyboard */}
+        <div className="flex flex-col items-center gap-2">
+          {keyboardRows.map((row, rowIndex) => (
+            <div key={rowIndex} className="flex gap-2">
+              {row.map((key) => (
+                <div
+                  key={key}
+                  className="flex h-11 w-11 items-center justify-center rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-900"
+                >
+                  {key}
+                </div>
+              ))}
+            </div>
+          ))}
+          {/* Space Bar */}
+          <div className="flex h-11 w-80 items-center justify-center rounded-lg border border-gray-300 bg-white">
+            <div className="h-0.5 w-12 rounded bg-gray-400" />
+          </div>
         </div>
       </main>
     </div>
+  );
+}
+
+function Logo3D() {
+  return (
+    <svg
+      width="48"
+      height="48"
+      viewBox="0 0 48 48"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      {/* 3D Cube - Top face */}
+      <path
+        d="M24 8L40 17V17L24 26L8 17L24 8Z"
+        fill="#34D399"
+      />
+      {/* 3D Cube - Left face */}
+      <path
+        d="M8 17L24 26V40L8 31V17Z"
+        fill="#10B981"
+      />
+      {/* 3D Cube - Right face */}
+      <path
+        d="M40 17L24 26V40L40 31V17Z"
+        fill="#059669"
+      />
+    </svg>
   );
 }
