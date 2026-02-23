@@ -12,6 +12,7 @@ export default function Home() {
   const [typedChars, setTypedChars] = useState("");
   const [timeRemaining, setTimeRemaining] = useState(15);
   const [pressedKeys, setPressedKeys] = useState<Set<string>>(new Set());
+  const [errorKeys, setErrorKeys] = useState<Set<string>>(new Set());
   const [caretPos, setCaretPos] = useState({ left: 0, top: 0 });
   const charRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const textContainerRef = useRef<HTMLParagraphElement>(null);
@@ -27,6 +28,7 @@ export default function Home() {
     setTypedChars("");
     setTimeRemaining(15);
     setPressedKeys(new Set());
+    setErrorKeys(new Set());
   }, []);
 
   // Keydown/keyup event handlers
@@ -78,14 +80,24 @@ export default function Home() {
           setPhase("playing");
         }
 
+        if (e.key !== TARGET_TEXT[typedChars.length]) {
+          setErrorKeys((prev) => new Set(prev).add(e.key === " " ? " " : e.key.toUpperCase()));
+        }
+
         setTypedChars((prev) => prev + e.key);
       }
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
+      const k = e.key === " " ? " " : e.key.toUpperCase();
       setPressedKeys((prev) => {
         const newSet = new Set(prev);
-        newSet.delete(e.key.toUpperCase());
+        newSet.delete(k);
+        return newSet;
+      });
+      setErrorKeys((prev) => {
+        const newSet = new Set(prev);
+        newSet.delete(k);
         return newSet;
       });
     };
@@ -149,10 +161,15 @@ export default function Home() {
       ? Math.round((correctChars / typedChars.length) * 100)
       : 0;
 
-  const isKeyPressed = (key: string) => {
-    if (key === "←") return pressedKeys.has("BACKSPACE");
-    if (key === " ") return pressedKeys.has(" ");
-    return pressedKeys.has(key);
+  const getKeyState = (key: string): "idle" | "pressed" | "error" => {
+    let isPressed: boolean;
+    if (key === "←") isPressed = pressedKeys.has("BACKSPACE");
+    else if (key === " ") isPressed = pressedKeys.has(" ");
+    else isPressed = pressedKeys.has(key);
+
+    if (!isPressed) return "idle";
+    if (errorKeys.has(key)) return "error";
+    return "pressed";
   };
 
   return (
@@ -257,45 +274,39 @@ export default function Home() {
               })}
               {/* Animated caret */}
               <span
-                className="pointer-events-none absolute h-0.5 w-5 bg-emerald-500 transition-all duration-100 ease-out"
-                style={{ left: caretPos.left, top: caretPos.top }}
+                className="pointer-events-none absolute h-1 w-5 transition-all duration-100 ease-out"
+                style={{ left: caretPos.left, top: caretPos.top, backgroundColor: "#222" }}
               />
             </p>
           </div>
         )}
 
         {/* Virtual Keyboard */}
-        <div className="flex flex-col items-center gap-2">
+        <div className="flex flex-col items-center gap-1">
           {keyboardRows.map((row, rowIndex) => (
-            <div key={rowIndex} className="flex gap-2">
+            <div key={rowIndex} className="flex gap-1">
               {row.map((key) => (
                 <div
                   key={key}
-                  className={`flex h-11 w-11 items-center justify-center rounded-lg border text-sm font-medium transition-colors ${
-                    isKeyPressed(key)
-                      ? "border-gray-900 bg-gray-900 text-white"
-                      : "border-gray-300 bg-white text-gray-900"
+                  className={`h-8 w-8 rounded transition-colors ${
+                    getKeyState(key) === "error"
+                      ? "bg-red-500"
+                      : getKeyState(key) === "pressed"
+                      ? "bg-gray-700"
+                      : "bg-gray-300"
                   }`}
-                >
-                  {key}
-                </div>
+                />
               ))}
             </div>
           ))}
           {/* Space Bar */}
           <div
-            className={`flex h-11 w-80 items-center justify-center rounded-lg border transition-colors ${
-              isKeyPressed(" ")
-                ? "border-gray-900 bg-gray-900"
-                : "border-gray-300 bg-white"
+            className={`h-8 w-44 rounded transition-colors ${
+              getKeyState(" ") === "pressed"
+                ? "bg-gray-700"
+                : "bg-gray-300"
             }`}
-          >
-            <div
-              className={`h-0.5 w-12 rounded ${
-                isKeyPressed(" ") ? "bg-white" : "bg-gray-400"
-              }`}
-            />
-          </div>
+          />
         </div>
 
         {/* Instructions */}
