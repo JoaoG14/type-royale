@@ -9,7 +9,12 @@ const dev = process.env.NODE_ENV !== "production";
 const app = next({ dev });
 const handle = app.getRequestHandler();
 
-// ── Data structures ───────────────────────────────────────────────────────────
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+interface SocketData {
+  username?: string;
+  roomId?: string;
+}
 
 interface PlayerState {
   id: string;
@@ -32,6 +37,8 @@ interface Room {
   isPrivate: boolean;
 }
 
+// ── State ─────────────────────────────────────────────────────────────────────
+
 const matchmakingQueue: string[] = []; // socket IDs waiting for a random match
 const rooms = new Map<string, Room>();
 
@@ -44,7 +51,6 @@ function generateRoomId(): string {
   for (let i = 0; i < 6; i++) {
     result += chars[Math.floor(Math.random() * chars.length)];
   }
-  // Retry on collision (practically impossible but safe)
   return rooms.has(result) ? generateRoomId() : result;
 }
 
@@ -54,13 +60,12 @@ function randomText(): string {
 
 // ── Game lifecycle ────────────────────────────────────────────────────────────
 
-function startCountdown(io: Server<ClientToServerEvents, ServerToClientEvents>, room: Room) {
+type IoServer = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
+
+function startCountdown(io: IoServer, room: Room) {
   room.phase = "countdown";
 
-  const players = [...room.players.values()].map((p) => ({
-    id: p.id,
-    username: p.username,
-  }));
+  const players = [...room.players.values()].map((p) => ({ id: p.id, username: p.username }));
 
   io.to(room.id).emit("game:countdown", {
     targetText: room.targetText,
@@ -68,23 +73,17 @@ function startCountdown(io: Server<ClientToServerEvents, ServerToClientEvents>, 
     countdownSeconds: COUNTDOWN_SECONDS,
   });
 
-  room.timerHandle = setTimeout(() => {
-    startGame(io, room);
-  }, COUNTDOWN_SECONDS * 1000);
+  room.timerHandle = setTimeout(() => startGame(io, room), COUNTDOWN_SECONDS * 1000);
 }
 
-function startGame(io: Server<ClientToServerEvents, ServerToClientEvents>, room: Room) {
+function startGame(io: IoServer, room: Room) {
   room.phase = "playing";
   room.startedAt = Date.now();
-
   io.to(room.id).emit("game:start", { startedAt: room.startedAt });
-
-  room.timerHandle = setTimeout(() => {
-    endGame(io, room);
-  }, GAME_DURATION_SECONDS * 1000);
+  room.timerHandle = setTimeout(() => endGame(io, room), GAME_DURATION_SECONDS * 1000);
 }
 
-function endGame(io: Server<ClientToServerEvents, ServerToClientEvents>, room: Room) {
+function endGame(io: IoServer, room: Room) {
   if (room.phase === "finished") return;
   room.phase = "finished";
 
@@ -108,17 +107,10 @@ function endGame(io: Server<ClientToServerEvents, ServerToClientEvents>, room: R
   const winnerId = topPlayers.length === 1 ? topPlayers[0].id : null;
 
   io.to(room.id).emit("game:over", { results, winnerId });
-
-  // Clean up room after 60 seconds
   setTimeout(() => rooms.delete(room.id), 60_000);
 }
 
-function createAndStartRoom(
-  io: Server<ClientToServerEvents, ServerToClientEvents>,
-  socketId1: string,
-  socketId2: string,
-  isPrivate: boolean
-) {
+function createAndStartRoom(io: IoServer, socketId1: string, socketId2: string, isPrivate: boolean) {
   const roomId = generateRoomId();
   const room: Room = {
     id: roomId,
@@ -135,25 +127,17 @@ function createAndStartRoom(
   for (const sid of [socketId1, socketId2]) {
     const sock = io.sockets.sockets.get(sid);
     if (sock) {
-      // Retrieve stored username from socket data
-      const username = (sock.data as { username?: string }).username ?? "Anonymous";
-      room.players.set(sid, {
-        id: sid,
-        username,
-        typedChars: 0,
-        wpm: 0,
-        accuracy: 0,
-        finished: false,
-      });
+      const username = sock.data.username ?? "Anonymous";
+      room.players.set(sid, { id: sid, username, typedChars: 0, wpm: 0, accuracy: 0, finished: false });
       sock.join(roomId);
-      (sock.data as { roomId?: string }).roomId = roomId;
+      sock.data.roomId = roomId;
     }
   }
 
   startCountdown(io, room);
 }
 
-// ── Main ──────────────────────────────────────────────────────────────────────
+// ── Server ────────────────────────────────────────────────────────────────────
 
 app.prepare().then(() => {
   const httpServer = createServer((req, res) => {
@@ -161,17 +145,17 @@ app.prepare().then(() => {
     handle(req, res, parsedUrl);
   });
 
-  const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
-    cors: { origin: "*" },
-  });
+  const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>(
+    httpServer,
+    { cors: { origin: "*" } }
+  );
 
   io.on("connection", (socket) => {
-    // ── Queue events ─────────────────────────────────────────────────────────
+    // ── Queue ──────────────────────────────────────────────────────────────
 
     socket.on("queue:join", ({ username }) => {
-      (socket.data as { username?: string }).username = username;
+      socket.data.username = username;
 
-      // Remove from queue if already present (re-join)
       const existingIdx = matchmakingQueue.indexOf(socket.id);
       if (existingIdx !== -1) matchmakingQueue.splice(existingIdx, 1);
 
@@ -190,10 +174,10 @@ app.prepare().then(() => {
       if (idx !== -1) matchmakingQueue.splice(idx, 1);
     });
 
-    // ── Room events ──────────────────────────────────────────────────────────
+    // ── Rooms ──────────────────────────────────────────────────────────────
 
     socket.on("room:create", ({ username }) => {
-      (socket.data as { username?: string }).username = username;
+      socket.data.username = username;
 
       const roomId = generateRoomId();
       const room: Room = {
@@ -217,7 +201,7 @@ app.prepare().then(() => {
 
       rooms.set(roomId, room);
       socket.join(roomId);
-      (socket.data as { roomId?: string }).roomId = roomId;
+      socket.data.roomId = roomId;
       socket.emit("room:created", { roomId });
     });
 
@@ -238,7 +222,7 @@ app.prepare().then(() => {
         return;
       }
 
-      (socket.data as { username?: string }).username = username;
+      socket.data.username = username;
       room.players.set(socket.id, {
         id: socket.id,
         username,
@@ -248,17 +232,17 @@ app.prepare().then(() => {
         finished: false,
       });
       socket.join(normalizedId);
-      (socket.data as { roomId?: string }).roomId = normalizedId;
+      socket.data.roomId = normalizedId;
 
       if (room.players.size === 2) {
         startCountdown(io, room);
       }
     });
 
-    // ── Game events ──────────────────────────────────────────────────────────
+    // ── Game ───────────────────────────────────────────────────────────────
 
     socket.on("game:progress", ({ typedChars, wpm, accuracy }) => {
-      const roomId = (socket.data as { roomId?: string }).roomId;
+      const roomId = socket.data.roomId;
       if (!roomId) return;
 
       const room = rooms.get(roomId);
@@ -271,16 +255,11 @@ app.prepare().then(() => {
       player.wpm = wpm;
       player.accuracy = accuracy;
 
-      // Relay to other players in the room
-      socket.to(roomId).emit("opponent:progress", {
-        typedCharsLength: typedChars,
-        wpm,
-        accuracy,
-      });
+      socket.to(roomId).emit("opponent:progress", { typedCharsLength: typedChars, wpm, accuracy });
     });
 
     socket.on("game:finished", ({ wpm, accuracy }) => {
-      const roomId = (socket.data as { roomId?: string }).roomId;
+      const roomId = socket.data.roomId;
       if (!roomId) return;
 
       const room = rooms.get(roomId);
@@ -293,22 +272,17 @@ app.prepare().then(() => {
       player.accuracy = accuracy;
       player.finished = true;
 
-      // Check if all players finished
       const allFinished = [...room.players.values()].every((p) => p.finished);
-      if (allFinished) {
-        endGame(io, room);
-      }
+      if (allFinished) endGame(io, room);
     });
 
-    // ── Disconnect ───────────────────────────────────────────────────────────
+    // ── Disconnect ─────────────────────────────────────────────────────────
 
     socket.on("disconnect", () => {
-      // Remove from matchmaking queue
       const qIdx = matchmakingQueue.indexOf(socket.id);
       if (qIdx !== -1) matchmakingQueue.splice(qIdx, 1);
 
-      // Handle room cleanup
-      const roomId = (socket.data as { roomId?: string }).roomId;
+      const roomId = socket.data.roomId;
       if (!roomId) return;
 
       const room = rooms.get(roomId);
@@ -317,34 +291,29 @@ app.prepare().then(() => {
       room.players.delete(socket.id);
 
       if (room.players.size === 0) {
-        // Last player left — clean up
         if (room.timerHandle) clearTimeout(room.timerHandle);
         rooms.delete(roomId);
-      } else {
-        // Notify remaining player
-        socket.to(roomId).emit("opponent:disconnected");
+        return;
+      }
 
-        // If game was in progress, end it
-        if (room.phase === "playing" || room.phase === "countdown") {
-          if (room.timerHandle) {
-            clearTimeout(room.timerHandle);
-            room.timerHandle = null;
-          }
-          // The remaining player wins by default
-          room.phase = "finished";
-          const [remainingPlayer] = room.players.values();
-          const results = [
-            {
-              id: remainingPlayer.id,
-              username: remainingPlayer.username,
-              wpm: remainingPlayer.wpm,
-              accuracy: remainingPlayer.accuracy,
-              finished: remainingPlayer.finished,
-            },
-          ];
-          io.to(roomId).emit("game:over", { results, winnerId: remainingPlayer.id });
-          setTimeout(() => rooms.delete(roomId), 60_000);
+      socket.to(roomId).emit("opponent:disconnected");
+
+      if (room.phase === "playing" || room.phase === "countdown") {
+        if (room.timerHandle) {
+          clearTimeout(room.timerHandle);
+          room.timerHandle = null;
         }
+        room.phase = "finished";
+        const [remainingPlayer] = room.players.values();
+        const results = [{
+          id: remainingPlayer.id,
+          username: remainingPlayer.username,
+          wpm: remainingPlayer.wpm,
+          accuracy: remainingPlayer.accuracy,
+          finished: remainingPlayer.finished,
+        }];
+        io.to(roomId).emit("game:over", { results, winnerId: remainingPlayer.id });
+        setTimeout(() => rooms.delete(roomId), 60_000);
       }
     });
   });

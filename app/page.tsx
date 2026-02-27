@@ -4,8 +4,17 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { io, Socket } from "socket.io-client";
 import type { ClientToServerEvents, ServerToClientEvents } from "@/lib/socket-events";
 import { GAME_DURATION_SECONDS, PROGRESS_THROTTLE_MS } from "@/lib/socket-events";
+import { PRACTICE_TEXT } from "@/lib/constants";
+import { Logo3D } from "@/components/Logo3D";
+import { TextDisplay } from "@/components/TextDisplay";
+import { VirtualKeyboard } from "@/components/VirtualKeyboard";
+import { MpLobby } from "@/components/multiplayer/MpLobby";
+import { MpWaiting } from "@/components/multiplayer/MpWaiting";
+import { MpCountdown } from "@/components/multiplayer/MpCountdown";
+import { MpPlaying } from "@/components/multiplayer/MpPlaying";
+import { MpFinished } from "@/components/multiplayer/MpFinished";
 
-// ── Types ─────────────────────────────────────────────────────────────────────
+// ── Types ──────────────────────────────────────────────────────────────────────
 
 type GameMode = "practice" | "multiplayer";
 type PracticePhase = "idle" | "playing" | "finished";
@@ -16,24 +25,13 @@ interface PlayerInfo { id: string; username: string; }
 interface OpponentProgress { typedCharsLength: number; wpm: number; accuracy: number; }
 interface GameResult { id: string; username: string; wpm: number; accuracy: number; finished: boolean; }
 
-// ── Constants ─────────────────────────────────────────────────────────────────
-
-const PRACTICE_TEXT =
-  "tudo existir circuito realizar tanto porque o chegar saber conseguir problema ficar isso parte pai vez certo pequeno achar tão trabalho poder circuito acreditar possível de pouco verdade tudo primeiro importante";
-
-const keyboardRows = [
-  ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "←"],
-  ["A", "S", "D", "F", "G", "H", "J", "K", "L", ";"],
-  ["Z", "X", "C", "V", "B", "N", "M", ",", "."],
-];
-
-// ── Component ─────────────────────────────────────────────────────────────────
+// ── Component ──────────────────────────────────────────────────────────────────
 
 export default function Home() {
-  // ── Mode ──────────────────────────────────────────────────────────────────
+  // ── Mode ────────────────────────────────────────────────────────────────────
   const [mode, setMode] = useState<GameMode>("practice");
 
-  // ── Shared typing/display state ───────────────────────────────────────────
+  // ── Shared state ────────────────────────────────────────────────────────────
   const [typedChars, setTypedChars] = useState("");
   const [pressedKeys, setPressedKeys] = useState<Set<string>>(new Set());
   const [errorKeys, setErrorKeys] = useState<Set<string>>(new Set());
@@ -43,15 +41,17 @@ export default function Home() {
   const textContainerRef = useRef<HTMLParagraphElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const lineHeightRef = useRef(0);
-  const typedCharsRef = useRef(""); // for mp keyboard handler closures
+  // Ref mirror of typedChars to avoid stale closures in the mp keyboard handler
+  const typedCharsRef = useRef("");
 
-  // ── Practice state ────────────────────────────────────────────────────────
+  // ── Practice state ──────────────────────────────────────────────────────────
   const [phase, setPhase] = useState<PracticePhase>("idle");
-  const [timeRemaining, setTimeRemaining] = useState(15);
+  const [timeRemaining, setTimeRemaining] = useState(GAME_DURATION_SECONDS);
   const [barWidth, setBarWidth] = useState(100);
   const startTimeRef = useRef(0);
+  const endTimeRef = useRef(0);
 
-  // ── Multiplayer state ─────────────────────────────────────────────────────
+  // ── Multiplayer state ────────────────────────────────────────────────────────
   const [mpPhase, setMpPhase] = useState<MpPhase>("lobby");
   const [lobbyMode, setLobbyMode] = useState<LobbyMode>("random");
   const [username, setUsername] = useState("");
@@ -66,33 +66,37 @@ export default function Home() {
   const [players, setPlayers] = useState<PlayerInfo[]>([]);
   const [mySocketId, setMySocketId] = useState("");
   const [opponentName, setOpponentName] = useState("");
-  const [opponentProgress, setOpponentProgress] = useState<OpponentProgress>({ typedCharsLength: 0, wpm: 0, accuracy: 0 });
+  const [opponentProgress, setOpponentProgress] = useState<OpponentProgress>({
+    typedCharsLength: 0,
+    wpm: 0,
+    accuracy: 0,
+  });
   const [opponentDisconnected, setOpponentDisconnected] = useState(false);
   const [results, setResults] = useState<GameResult[]>([]);
   const [winnerId, setWinnerId] = useState<string | null>(null);
   const socketRef = useRef<Socket<ServerToClientEvents, ClientToServerEvents> | null>(null);
   const lastEmitRef = useRef(0);
 
-  // ── Reset helpers ─────────────────────────────────────────────────────────
+  // ── Reset helpers ────────────────────────────────────────────────────────────
 
-  const resetPractice = useCallback(() => {
-    setPhase("idle");
+  const resetTypingState = useCallback(() => {
     setTypedChars("");
     typedCharsRef.current = "";
-    setTimeRemaining(15);
     setPressedKeys(new Set());
     setErrorKeys(new Set());
     setScrollOffset(0);
-    setBarWidth(100);
   }, []);
 
+  const resetPractice = useCallback(() => {
+    resetTypingState();
+    setPhase("idle");
+    setTimeRemaining(GAME_DURATION_SECONDS);
+    setBarWidth(100);
+  }, [resetTypingState]);
+
   const resetMp = useCallback(() => {
+    resetTypingState();
     setMpPhase("lobby");
-    setTypedChars("");
-    typedCharsRef.current = "";
-    setPressedKeys(new Set());
-    setErrorKeys(new Set());
-    setScrollOffset(0);
     setOpponentProgress({ typedCharsLength: 0, wpm: 0, accuracy: 0 });
     setOpponentDisconnected(false);
     setResults([]);
@@ -100,9 +104,9 @@ export default function Home() {
     setMyRoomId("");
     setRoomCodeInput("");
     setRoomError("");
-  }, []);
+  }, [resetTypingState]);
 
-  // ── Mode switching ────────────────────────────────────────────────────────
+  // ── Mode switching ───────────────────────────────────────────────────────────
 
   const handleSwitchMode = (newMode: GameMode) => {
     if (newMode === mode) return;
@@ -115,7 +119,7 @@ export default function Home() {
     }
   };
 
-  // ── Socket lifecycle (only active in multiplayer mode) ────────────────────
+  // ── Socket lifecycle (only active in multiplayer mode) ───────────────────────
 
   useEffect(() => {
     if (mode !== "multiplayer") return;
@@ -125,20 +129,14 @@ export default function Home() {
 
     socket.on("connect", () => setMySocketId(socket.id ?? ""));
     socket.on("queue:waiting", () => setMpPhase("waiting"));
-
-    socket.on("room:created", ({ roomId }) => {
-      setMyRoomId(roomId);
-      setMpPhase("waiting");
-    });
-
+    socket.on("room:created", ({ roomId }) => { setMyRoomId(roomId); setMpPhase("waiting"); });
     socket.on("room:error", ({ message }) => setRoomError(message));
 
-    socket.on("game:countdown", ({ targetText: text, players: ps, countdownSeconds }) => {
-      setMpTargetText(text);
-      charRefs.current = new Array(text.length).fill(null);
+    socket.on("game:countdown", ({ targetText, players: ps, countdownSeconds }) => {
+      setMpTargetText(targetText);
+      charRefs.current = new Array(targetText.length).fill(null);
       setPlayers(ps);
-      const opponent = ps.find((p) => p.id !== socket.id);
-      setOpponentName(opponent?.username ?? "Opponent");
+      setOpponentName(ps.find((p) => p.id !== socket.id)?.username ?? "Opponent");
       setCountdownValue(countdownSeconds);
       setMpPhase("countdown");
 
@@ -174,15 +172,17 @@ export default function Home() {
     };
   }, [mode]);
 
-  // ── Measure line height ───────────────────────────────────────────────────
+  // ── Measure line height ──────────────────────────────────────────────────────
 
   useEffect(() => {
     if (wrapperRef.current) {
-      lineHeightRef.current = parseFloat(window.getComputedStyle(wrapperRef.current).lineHeight);
+      lineHeightRef.current = parseFloat(
+        window.getComputedStyle(wrapperRef.current).lineHeight
+      );
     }
   }, [mode, phase, mpPhase]);
 
-  // ── Practice timer ────────────────────────────────────────────────────────
+  // ── Practice timer ───────────────────────────────────────────────────────────
 
   useEffect(() => {
     if (mode !== "practice" || phase !== "playing") return;
@@ -191,14 +191,18 @@ export default function Home() {
 
     const countdownInterval = setInterval(() => {
       setTimeRemaining((prev) => {
-        if (prev <= 1) { setPhase("finished"); return 0; }
+        if (prev <= 1) {
+          endTimeRef.current = Date.now();
+          setPhase("finished");
+          return 0;
+        }
         return prev - 1;
       });
     }, 1000);
 
     const barInterval = setInterval(() => {
       const elapsed = (Date.now() - startTimeRef.current) / 1000;
-      setBarWidth((Math.max(0, 15 - elapsed) / 15) * 100);
+      setBarWidth((Math.max(0, GAME_DURATION_SECONDS - elapsed) / GAME_DURATION_SECONDS) * 100);
     }, 50);
 
     return () => { clearInterval(countdownInterval); clearInterval(barInterval); };
@@ -207,11 +211,12 @@ export default function Home() {
   // Practice text completion
   useEffect(() => {
     if (mode === "practice" && phase === "playing" && typedChars.length >= PRACTICE_TEXT.length) {
+      endTimeRef.current = Date.now();
       setPhase("finished");
     }
   }, [mode, phase, typedChars.length]);
 
-  // ── Multiplayer timer ─────────────────────────────────────────────────────
+  // ── Multiplayer timer ────────────────────────────────────────────────────────
 
   useEffect(() => {
     if (mode !== "multiplayer" || mpPhase !== "playing" || serverStartedAt === 0) return;
@@ -223,13 +228,15 @@ export default function Home() {
 
     const barInterval = setInterval(() => {
       const elapsed = (Date.now() - serverStartedAt) / 1000;
-      setMpBarWidth((Math.max(0, GAME_DURATION_SECONDS - elapsed) / GAME_DURATION_SECONDS) * 100);
+      setMpBarWidth(
+        (Math.max(0, GAME_DURATION_SECONDS - elapsed) / GAME_DURATION_SECONDS) * 100
+      );
     }, 50);
 
     return () => { clearInterval(countdownInterval); clearInterval(barInterval); };
   }, [mode, mpPhase, serverStartedAt]);
 
-  // ── Caret position (shared) ───────────────────────────────────────────────
+  // ── Caret position ───────────────────────────────────────────────────────────
 
   useEffect(() => {
     const isTyping =
@@ -251,7 +258,7 @@ export default function Home() {
     }
   }, [typedChars.length, mode, phase, mpPhase]);
 
-  // ── Practice keyboard handler ─────────────────────────────────────────────
+  // ── Practice keyboard handler ────────────────────────────────────────────────
 
   useEffect(() => {
     if (mode !== "practice") return;
@@ -272,7 +279,12 @@ export default function Home() {
         return;
       }
 
-      if (e.key === "Backspace") { e.preventDefault(); setTypedChars((prev) => prev.slice(0, -1)); return; }
+      if (e.key === "Backspace") {
+        e.preventDefault();
+        setTypedChars((prev) => prev.slice(0, -1));
+        return;
+      }
+
       if (typedChars.length >= PRACTICE_TEXT.length) return;
 
       if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -293,10 +305,13 @@ export default function Home() {
 
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
-    return () => { window.removeEventListener("keydown", handleKeyDown); window.removeEventListener("keyup", handleKeyUp); };
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
   }, [mode, phase, typedChars.length, resetPractice]);
 
-  // ── Multiplayer progress emitter ──────────────────────────────────────────
+  // ── Multiplayer progress emitter ─────────────────────────────────────────────
 
   const emitProgress = useCallback((chars: string, text: string) => {
     if (!socketRef.current) return;
@@ -310,7 +325,7 @@ export default function Home() {
     socketRef.current.emit("game:progress", { typedChars: chars.length, wpm, accuracy });
   }, [serverStartedAt]);
 
-  // ── Multiplayer keyboard handler ──────────────────────────────────────────
+  // ── Multiplayer keyboard handler ─────────────────────────────────────────────
 
   useEffect(() => {
     if (mode !== "multiplayer" || mpPhase !== "playing") return;
@@ -374,26 +389,13 @@ export default function Home() {
 
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
-    return () => { window.removeEventListener("keydown", handleKeyDown); window.removeEventListener("keyup", handleKeyUp); };
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
   }, [mode, mpPhase, mpTargetText, serverStartedAt, emitProgress]);
 
-  // ── Derived stats ─────────────────────────────────────────────────────────
-
-  const practiceCorrect = typedChars.split("").filter((c, i) => c === PRACTICE_TEXT[i]).length;
-  const practiceWpm = Math.round((practiceCorrect / 5) / 0.25);
-  const practiceAccuracy = typedChars.length > 0 ? Math.round((practiceCorrect / typedChars.length) * 100) : 0;
-
-  const getKeyState = (key: string): "idle" | "pressed" | "error" => {
-    let isPressed: boolean;
-    if (key === "←") isPressed = pressedKeys.has("BACKSPACE");
-    else if (key === " ") isPressed = pressedKeys.has(" ");
-    else isPressed = pressedKeys.has(key);
-    if (!isPressed) return "idle";
-    if (errorKeys.has(key)) return "error";
-    return "pressed";
-  };
-
-  // ── Multiplayer lobby actions ─────────────────────────────────────────────
+  // ── Multiplayer lobby actions ────────────────────────────────────────────────
 
   const handleFindMatch = () => {
     if (!username.trim()) return;
@@ -421,20 +423,28 @@ export default function Home() {
     setRoomError("");
   };
 
-  // ── Active timer values ───────────────────────────────────────────────────
+  // ── Derived values ───────────────────────────────────────────────────────────
 
   const activeTimeRemaining = mode === "practice" ? timeRemaining : mpTimeRemaining;
   const activeBarWidth = mode === "practice" ? barWidth : mpBarWidth;
-  const showTimerBar = (mode === "practice" && phase === "playing") || (mode === "multiplayer" && mpPhase === "playing");
-  const showTimerDisplay = showTimerBar;
-
-  // ── Keyboard visibility ───────────────────────────────────────────────────
+  const showTimerBar =
+    (mode === "practice" && phase === "playing") ||
+    (mode === "multiplayer" && mpPhase === "playing");
 
   const showKeyboard =
     (mode === "practice" && phase !== "finished") ||
     (mode === "multiplayer" && mpPhase === "playing");
 
-  // ── Render ────────────────────────────────────────────────────────────────
+  // Practice WPM uses actual elapsed time, not a hardcoded constant
+  const practiceCorrect = typedChars.split("").filter((c, i) => c === PRACTICE_TEXT[i]).length;
+  const practiceElapsedMin = endTimeRef.current > 0
+    ? (endTimeRef.current - startTimeRef.current) / 60_000
+    : GAME_DURATION_SECONDS / 60;
+  const practiceWpm = practiceElapsedMin > 0 ? Math.round(practiceCorrect / 5 / practiceElapsedMin) : 0;
+  const practiceAccuracy =
+    typedChars.length > 0 ? Math.round((practiceCorrect / typedChars.length) * 100) : 0;
+
+  // ── Render ───────────────────────────────────────────────────────────────────
 
   return (
     <div className="min-h-screen bg-white font-[family-name:var(--font-poppins)]">
@@ -465,7 +475,7 @@ export default function Home() {
 
       <main className="flex flex-col items-center px-12 pt-12">
         {/* Timer display — invisible when not playing, to preserve layout */}
-        <div className={`mb-6 ${showTimerDisplay ? "visible" : "invisible"}`}>
+        <div className={`mb-6 ${showTimerBar ? "visible" : "invisible"}`}>
           <span className={`text-4xl font-bold ${activeTimeRemaining <= 5 ? "text-red-500" : "text-gray-900"}`}>
             {activeTimeRemaining}
           </span>
@@ -488,7 +498,7 @@ export default function Home() {
           </button>
         </div>
 
-        {/* ── Practice mode ─────────────────────────────────────────────── */}
+        {/* ── Practice mode ──────────────────────────────────────────────────── */}
 
         {mode === "practice" && (
           <>
@@ -516,261 +526,78 @@ export default function Home() {
                   className="overflow-hidden text-4xl leading-relaxed"
                   style={{ height: "3lh" }}
                 >
-                  <p
-                    ref={textContainerRef}
-                    className="relative font-normal font-[family-name:var(--font-roboto-mono)]"
-                    style={{ transform: `translateY(-${scrollOffset}px)`, transition: "transform 0.1s ease-out" }}
-                  >
-                    {PRACTICE_TEXT.split("").map((char, index) => {
-                      let className = "text-gray-400";
-                      if (index < typedChars.length) {
-                        className = typedChars[index] === char ? "text-gray-900" : "text-red-500";
-                      }
-                      return (
-                        <span key={index} ref={(el) => { charRefs.current[index] = el; }} className={className}>
-                          {char}
-                        </span>
-                      );
-                    })}
-                    <span
-                      className="pointer-events-none absolute h-1 w-5 transition-all duration-100 ease-out"
-                      style={{ left: caretPos.left, top: caretPos.top, backgroundColor: "#222" }}
-                    />
-                  </p>
+                  <TextDisplay
+                    text={PRACTICE_TEXT}
+                    typedChars={typedChars}
+                    scrollOffset={scrollOffset}
+                    caretPos={caretPos}
+                    containerRef={textContainerRef}
+                    onCharRef={(i, el) => { charRefs.current[i] = el; }}
+                  />
                 </div>
               </div>
             )}
           </>
         )}
 
-        {/* ── Multiplayer mode ───────────────────────────────────────────── */}
+        {/* ── Multiplayer mode ───────────────────────────────────────────────── */}
 
         {mode === "multiplayer" && (
           <>
-            {/* Lobby */}
             {mpPhase === "lobby" && (
-              <div className="w-full max-w-sm">
-                <div className="mb-6">
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Username</label>
-                  <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter" && lobbyMode === "random") handleFindMatch(); }}
-                    placeholder="Enter your username"
-                    maxLength={20}
-                    className="w-full rounded-lg border border-gray-300 px-4 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-
-                <div className="mb-6 flex rounded-full bg-gray-100 p-1">
-                  <button
-                    onClick={() => setLobbyMode("random")}
-                    className={`flex-1 rounded-full py-2 text-sm font-medium transition-colors ${lobbyMode === "random" ? "bg-gray-900 text-white" : "text-gray-600 hover:text-gray-900"}`}
-                  >
-                    Random
-                  </button>
-                  <button
-                    onClick={() => setLobbyMode("private")}
-                    className={`flex-1 rounded-full py-2 text-sm font-medium transition-colors ${lobbyMode === "private" ? "bg-gray-900 text-white" : "text-gray-600 hover:text-gray-900"}`}
-                  >
-                    Private Room
-                  </button>
-                </div>
-
-                {lobbyMode === "random" ? (
-                  <button
-                    onClick={handleFindMatch}
-                    disabled={!username.trim()}
-                    className="w-full rounded-lg bg-emerald-500 py-3 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    Find Match
-                  </button>
-                ) : (
-                  <div className="space-y-3">
-                    <button
-                      onClick={handleCreateRoom}
-                      disabled={!username.trim()}
-                      className="w-full rounded-lg bg-gray-900 py-3 text-sm font-semibold text-white hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      Create Room
-                    </button>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={roomCodeInput}
-                        onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                        onKeyDown={(e) => { if (e.key === "Enter") handleJoinRoom(); }}
-                        placeholder="Room code (e.g. ABCD23)"
-                        maxLength={6}
-                        className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-mono focus:border-emerald-500 focus:outline-none"
-                      />
-                      <button
-                        onClick={handleJoinRoom}
-                        disabled={!username.trim() || !roomCodeInput.trim()}
-                        className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        Join
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {roomError && <p className="mt-3 text-sm text-red-500 text-center">{roomError}</p>}
-              </div>
+              <MpLobby
+                username={username}
+                onUsernameChange={setUsername}
+                lobbyMode={lobbyMode}
+                onLobbyModeChange={setLobbyMode}
+                roomCodeInput={roomCodeInput}
+                onRoomCodeChange={setRoomCodeInput}
+                roomError={roomError}
+                onFindMatch={handleFindMatch}
+                onCreateRoom={handleCreateRoom}
+                onJoinRoom={handleJoinRoom}
+              />
             )}
-
-            {/* Waiting */}
             {mpPhase === "waiting" && (
-              <div className="flex flex-col items-center gap-6 text-center">
-                <div className="h-12 w-12 animate-spin rounded-full border-4 border-gray-200 border-t-emerald-500" />
-                {myRoomId ? (
-                  <>
-                    <p className="text-lg font-medium text-gray-700">Waiting for opponent…</p>
-                    <p className="text-sm text-gray-500">Share this code with a friend:</p>
-                    <div className="rounded-xl bg-gray-100 px-10 py-6">
-                      <span className="font-mono text-5xl font-bold tracking-widest text-gray-900">{myRoomId}</span>
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-lg font-medium text-gray-700">Looking for an opponent…</p>
-                )}
-                <button onClick={handleCancel} className="text-sm text-gray-500 underline hover:text-gray-700">
-                  Cancel
-                </button>
-              </div>
+              <MpWaiting myRoomId={myRoomId} onCancel={handleCancel} />
             )}
-
-            {/* Countdown */}
             {mpPhase === "countdown" && (
-              <div className="flex flex-col items-center gap-8 w-full max-w-7xl">
-                <div className="flex items-center gap-6 text-sm text-gray-600">
-                  {players.map((p, i) => (
-                    <span key={p.id}>
-                      <span className={`font-semibold ${p.id === mySocketId ? "text-emerald-600" : "text-gray-900"}`}>
-                        {p.username}{p.id === mySocketId && " (you)"}
-                      </span>
-                      {i < players.length - 1 && <span className="mx-4 text-gray-400">vs</span>}
-                    </span>
-                  ))}
-                </div>
-                <div className="flex h-32 w-32 items-center justify-center rounded-full bg-gray-900">
-                  <span className="text-6xl font-bold text-white">
-                    {countdownValue > 0 ? countdownValue : "GO!"}
-                  </span>
-                </div>
-                <div ref={wrapperRef} className="overflow-hidden text-4xl leading-relaxed w-full" style={{ height: "3lh" }}>
-                  <p className="font-normal font-[family-name:var(--font-roboto-mono)] text-gray-300">{mpTargetText}</p>
-                </div>
-              </div>
+              <MpCountdown
+                players={players}
+                mySocketId={mySocketId}
+                countdownValue={countdownValue}
+                targetText={mpTargetText}
+                wrapperRef={wrapperRef}
+              />
             )}
-
-            {/* Playing */}
             {mpPhase === "playing" && (
-              <div className="flex flex-col items-center w-full max-w-7xl gap-4">
-                {/* Opponent strip */}
-                <div className="w-full rounded-xl bg-gray-50 border border-gray-200 px-5 py-3 flex items-center gap-4">
-                  <span className="w-28 truncate text-sm font-medium text-gray-700">
-                    {opponentDisconnected ? <span className="text-red-400">Disconnected</span> : opponentName}
-                  </span>
-                  <div className="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gray-400 rounded-full transition-all duration-300"
-                      style={{ width: mpTargetText.length ? `${(opponentProgress.typedCharsLength / mpTargetText.length) * 100}%` : "0%" }}
-                    />
-                  </div>
-                  <span className="w-16 text-right text-sm text-gray-500">{opponentProgress.wpm} WPM</span>
-                </div>
-
-                {/* Text display */}
-                <div className="mb-4 w-full">
-                  <div ref={wrapperRef} className="overflow-hidden text-4xl leading-relaxed" style={{ height: "3lh" }}>
-                    <p
-                      ref={textContainerRef}
-                      className="relative font-normal font-[family-name:var(--font-roboto-mono)]"
-                      style={{ transform: `translateY(-${scrollOffset}px)`, transition: "transform 0.1s ease-out" }}
-                    >
-                      {mpTargetText.split("").map((char, index) => {
-                        let className = "text-gray-400";
-                        if (index < typedChars.length) {
-                          className = typedChars[index] === char ? "text-gray-900" : "text-red-500";
-                        }
-                        return (
-                          <span key={index} ref={(el) => { charRefs.current[index] = el; }} className={className}>
-                            {char}
-                          </span>
-                        );
-                      })}
-                      <span
-                        className="pointer-events-none absolute h-1 w-5 transition-all duration-100 ease-out"
-                        style={{ left: caretPos.left, top: caretPos.top, backgroundColor: "#222" }}
-                      />
-                    </p>
-                  </div>
-                </div>
-              </div>
+              <MpPlaying
+                targetText={mpTargetText}
+                typedChars={typedChars}
+                scrollOffset={scrollOffset}
+                caretPos={caretPos}
+                wrapperRef={wrapperRef}
+                containerRef={textContainerRef}
+                onCharRef={(i, el) => { charRefs.current[i] = el; }}
+                opponentName={opponentName}
+                opponentDisconnected={opponentDisconnected}
+                opponentProgress={opponentProgress}
+              />
             )}
-
-            {/* Finished */}
             {mpPhase === "finished" && (
-              <div className="flex flex-col items-center gap-8 text-center">
-                {winnerId === mySocketId ? (
-                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-10 py-5">
-                    <p className="text-3xl font-bold text-emerald-600">You won!</p>
-                  </div>
-                ) : winnerId === null ? (
-                  <div className="rounded-2xl bg-gray-50 border border-gray-200 px-10 py-5">
-                    <p className="text-3xl font-bold text-gray-700">It&apos;s a tie!</p>
-                  </div>
-                ) : (
-                  <div className="rounded-2xl bg-red-50 border border-red-200 px-10 py-5">
-                    <p className="text-3xl font-bold text-red-500">You lost!</p>
-                  </div>
-                )}
-                <div className="flex gap-12">
-                  {results.map((r) => (
-                    <div key={r.id} className="flex flex-col items-center gap-1">
-                      <p className="text-sm font-medium text-gray-500">
-                        {r.id === mySocketId ? "You" : r.username}
-                        {r.id === winnerId && (
-                          <span className="ml-2 rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] text-white">winner</span>
-                        )}
-                      </p>
-                      <p className="text-5xl font-bold text-gray-900">{r.wpm}</p>
-                      <p className="text-sm text-gray-400">WPM</p>
-                      <p className="text-lg font-semibold text-gray-600">{r.accuracy}%</p>
-                      <p className="text-xs text-gray-400">accuracy</p>
-                    </div>
-                  ))}
-                </div>
-                <button
-                  onClick={resetMp}
-                  className="rounded-lg bg-emerald-500 px-8 py-3 text-sm font-semibold text-white hover:bg-emerald-600"
-                >
-                  Play Again
-                </button>
-              </div>
+              <MpFinished
+                results={results}
+                winnerId={winnerId}
+                mySocketId={mySocketId}
+                onPlayAgain={resetMp}
+              />
             )}
           </>
         )}
 
         {/* Virtual keyboard */}
         {showKeyboard && (
-          <div className="flex flex-col items-center gap-1">
-            {keyboardRows.map((row, rowIndex) => (
-              <div key={rowIndex} className="flex gap-1">
-                {row.map((key) => (
-                  <div
-                    key={key}
-                    className={`h-8 w-8 rounded transition-colors ${
-                      getKeyState(key) === "error" ? "bg-red-500" : getKeyState(key) === "pressed" ? "bg-gray-700" : "bg-gray-300"
-                    }`}
-                  />
-                ))}
-              </div>
-            ))}
-            <div className={`h-8 w-44 rounded transition-colors ${getKeyState(" ") === "pressed" ? "bg-gray-700" : "bg-gray-300"}`} />
-          </div>
+          <VirtualKeyboard pressedKeys={pressedKeys} errorKeys={errorKeys} />
         )}
 
         {/* Practice hint */}
@@ -781,15 +608,5 @@ export default function Home() {
         )}
       </main>
     </div>
-  );
-}
-
-function Logo3D() {
-  return (
-    <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M24 8L40 17V17L24 26L8 17L24 8Z" fill="#34D399" />
-      <path d="M8 17L24 26V40L8 31V17Z" fill="#10B981" />
-      <path d="M40 17L24 26V40L40 31V17Z" fill="#059669" />
-    </svg>
   );
 }
