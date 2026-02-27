@@ -47,7 +47,6 @@ export default function Home() {
   // ── Practice state ──────────────────────────────────────────────────────────
   const [phase, setPhase] = useState<PracticePhase>("idle");
   const [timeRemaining, setTimeRemaining] = useState(GAME_DURATION_SECONDS);
-  const [barWidth, setBarWidth] = useState(100);
   const startTimeRef = useRef(0);
   const endTimeRef = useRef(0);
 
@@ -62,7 +61,6 @@ export default function Home() {
   const [countdownValue, setCountdownValue] = useState(3);
   const [serverStartedAt, setServerStartedAt] = useState(0);
   const [mpTimeRemaining, setMpTimeRemaining] = useState(GAME_DURATION_SECONDS);
-  const [mpBarWidth, setMpBarWidth] = useState(100);
   const [players, setPlayers] = useState<PlayerInfo[]>([]);
   const [mySocketId, setMySocketId] = useState("");
   const [opponentName, setOpponentName] = useState("");
@@ -76,6 +74,7 @@ export default function Home() {
   const [winnerId, setWinnerId] = useState<string | null>(null);
   const socketRef = useRef<Socket<ServerToClientEvents, ClientToServerEvents> | null>(null);
   const lastEmitRef = useRef(0);
+  const timerBarRef = useRef<HTMLDivElement>(null);
 
   // ── Reset helpers ────────────────────────────────────────────────────────────
 
@@ -91,7 +90,6 @@ export default function Home() {
     resetTypingState();
     setPhase("idle");
     setTimeRemaining(GAME_DURATION_SECONDS);
-    setBarWidth(100);
   }, [resetTypingState]);
 
   const resetMp = useCallback(() => {
@@ -153,7 +151,6 @@ export default function Home() {
       setTypedChars("");
       typedCharsRef.current = "";
       setMpTimeRemaining(GAME_DURATION_SECONDS);
-      setMpBarWidth(100);
       setMpPhase("playing");
     });
 
@@ -200,12 +197,7 @@ export default function Home() {
       });
     }, 1000);
 
-    const barInterval = setInterval(() => {
-      const elapsed = (Date.now() - startTimeRef.current) / 1000;
-      setBarWidth((Math.max(0, GAME_DURATION_SECONDS - elapsed) / GAME_DURATION_SECONDS) * 100);
-    }, 50);
-
-    return () => { clearInterval(countdownInterval); clearInterval(barInterval); };
+    return () => { clearInterval(countdownInterval); };
   }, [mode, phase]);
 
   // Practice text completion
@@ -226,14 +218,7 @@ export default function Home() {
       setMpTimeRemaining(Math.ceil(Math.max(0, GAME_DURATION_SECONDS - elapsed)));
     }, 1000);
 
-    const barInterval = setInterval(() => {
-      const elapsed = (Date.now() - serverStartedAt) / 1000;
-      setMpBarWidth(
-        (Math.max(0, GAME_DURATION_SECONDS - elapsed) / GAME_DURATION_SECONDS) * 100
-      );
-    }, 50);
-
-    return () => { clearInterval(countdownInterval); clearInterval(barInterval); };
+    return () => { clearInterval(countdownInterval); };
   }, [mode, mpPhase, serverStartedAt]);
 
   // ── Caret position ───────────────────────────────────────────────────────────
@@ -426,10 +411,35 @@ export default function Home() {
   // ── Derived values ───────────────────────────────────────────────────────────
 
   const activeTimeRemaining = mode === "practice" ? timeRemaining : mpTimeRemaining;
-  const activeBarWidth = mode === "practice" ? barWidth : mpBarWidth;
   const showTimerBar =
     (mode === "practice" && phase === "playing") ||
     (mode === "multiplayer" && mpPhase === "playing");
+
+  // ── rAF timer bar — writes width directly to DOM for 60fps smoothness ─────────
+
+  useEffect(() => {
+    if (!showTimerBar) {
+      if (timerBarRef.current) timerBarRef.current.style.width = "100%";
+      return;
+    }
+
+    let rafId: number;
+    const tick = () => {
+      if (timerBarRef.current) {
+        const startTime = mode === "practice" ? startTimeRef.current : serverStartedAt;
+        const elapsed = (Date.now() - startTime) / 1000;
+        const pct = Math.max(0, (GAME_DURATION_SECONDS - elapsed) / GAME_DURATION_SECONDS) * 100;
+        timerBarRef.current.style.width = `${pct}%`;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (timerBarRef.current) timerBarRef.current.style.width = "100%";
+    };
+  }, [showTimerBar, mode, serverStartedAt]);
 
   const showKeyboard =
     (mode === "practice" && phase !== "finished") ||
@@ -448,11 +458,12 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-white font-[family-name:var(--font-poppins)]">
-      {/* Timer bar */}
+      {/* Timer bar — width driven by rAF for smooth 60fps animation */}
       <div className="fixed top-0 left-0 right-0 z-50 flex justify-center h-3">
         <div
+          ref={timerBarRef}
           className={`h-full bg-emerald-500 ${showTimerBar ? "opacity-100" : "opacity-0"}`}
-          style={{ width: `${activeBarWidth}%` }}
+          style={{ width: "100%" }}
         />
       </div>
 
