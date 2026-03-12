@@ -2,10 +2,16 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { io, Socket } from "socket.io-client";
-import type { ClientToServerEvents, ServerToClientEvents } from "@/lib/socket-events";
-import { GAME_DURATION_SECONDS, PROGRESS_THROTTLE_MS } from "@/lib/socket-events";
-import { PRACTICE_TEXT } from "@/lib/constants";
-import { Logo3D } from "@/components/Logo3D";
+import type {
+  ClientToServerEvents,
+  ServerToClientEvents,
+} from "@/lib/socket-events";
+import {
+  GAME_DURATION_SECONDS,
+  PROGRESS_THROTTLE_MS,
+} from "@/lib/socket-events";
+import { PRACTICE_TEXT, KEYBOARD_ROWS } from "@/lib/constants";
+import Image from "next/image";
 import { TextDisplay } from "@/components/TextDisplay";
 import { VirtualKeyboard } from "@/components/VirtualKeyboard";
 import { MpLobby } from "@/components/multiplayer/MpLobby";
@@ -21,9 +27,196 @@ type PracticePhase = "idle" | "playing" | "finished";
 type MpPhase = "lobby" | "waiting" | "countdown" | "playing" | "finished";
 type LobbyMode = "random" | "private";
 
-interface PlayerInfo { id: string; username: string; }
-interface OpponentProgress { typedCharsLength: number; wpm: number; accuracy: number; }
-interface GameResult { id: string; username: string; wpm: number; accuracy: number; finished: boolean; }
+interface PlayerInfo {
+  id: string;
+  username: string;
+}
+interface OpponentProgress {
+  typedCharsLength: number;
+  wpm: number;
+  accuracy: number;
+}
+interface GameResult {
+  id: string;
+  username: string;
+  wpm: number;
+  accuracy: number;
+  finished: boolean;
+}
+
+// ── PracticeResultsCard ────────────────────────────────────────────────────────
+
+function KeyHeatmap({ typedChars }: { typedChars: string }) {
+  const freq: Record<string, number> = {};
+  for (const ch of typedChars) {
+    const k = ch === " " ? " " : ch.toUpperCase();
+    freq[k] = (freq[k] || 0) + 1;
+  }
+  const maxFreq = Math.max(1, ...Object.values(freq));
+
+  const keyColor = (key: string) => {
+    const lookupKey = key === "←" ? "BACKSPACE" : key;
+    const count = freq[lookupKey] || 0;
+    const t = count / maxFreq;
+    const lum = Math.round(55 + t * 145);
+    return `rgb(${lum},${lum},${lum})`;
+  };
+
+  return (
+    <div className="flex flex-col items-center gap-1 mb-6">
+      {KEYBOARD_ROWS.map((row, ri) => (
+        <div key={ri} className="flex gap-1">
+          {row.map((key) => (
+            <div
+              key={key}
+              className="h-6 w-6 rounded-sm"
+              style={{ backgroundColor: keyColor(key) }}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PracticeResultsCard({
+  wpm,
+  accuracy,
+  typedChars,
+  onRetry,
+}: {
+  wpm: number;
+  accuracy: number;
+  typedChars: string;
+  onRetry: () => void;
+}) {
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  const handleShare = async () => {
+    const text = `I typed ${wpm} WPM with ${accuracy}% accuracy on Type Royale!`;
+    if (navigator.share) {
+      await navigator.share({ text });
+    } else {
+      await navigator.clipboard.writeText(text);
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const card = cardRef.current;
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const rotateX = (y / rect.height - 0.5) * -8;
+    const rotateY = (x / rect.width - 0.5) * 8;
+    card.style.transform = `perspective(900px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale(1.01)`;
+  };
+
+  const handleMouseLeave = () => {
+    const card = cardRef.current;
+    if (!card) return;
+    card.style.transform =
+      "perspective(900px) rotateX(0deg) rotateY(0deg) scale(1)";
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center"
+      style={{
+        backdropFilter: "blur(3px)",
+        backgroundColor: "rgba(0,0,0,0.45)",
+      }}
+    >
+      <div
+        ref={cardRef}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        className="flex flex-col items-center rounded-3xl bg-[#181818] px-10 py-14 text-center"
+        style={{
+          minWidth: 320,
+          transition: "transform 0.15s ease-out",
+          willChange: "transform",
+          boxShadow: "0 30px 80px rgba(0,0,0,0.6)",
+        }}
+      >
+        <KeyHeatmap typedChars={typedChars} />
+
+        <p className="font-[family-name:var(--font-bebas-neue)] text-8xl leading-none text-white">
+          {wpm}
+        </p>
+        <p className="mb-4 text-sm font-semibold uppercase tracking-widest text-gray-400">
+          WPM
+        </p>
+
+        <p className="font-[family-name:var(--font-bebas-neue)] text-6xl leading-none text-white">
+          {accuracy}%
+        </p>
+        <p className="mb-6 text-sm font-semibold uppercase tracking-widest text-gray-400">
+          accuracy
+        </p>
+
+        <div className="mb-8 font-[family-name:var(--font-roboto-mono)] text-sm text-gray-500">
+          <p>English</p>
+          <p>15 seconds</p>
+        </div>
+
+        <div className="flex items-center gap-14">
+          <button
+            onClick={onRetry}
+            className="flex flex-col items-center gap-1 text-white hover:text-gray-300 transition-colors"
+          >
+            <svg
+              width="32"
+              height="32"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+            <span className="text-sm text-gray-400">retry</span>
+          </button>
+          <button onClick={handleShare} className="flex flex-col items-center gap-1 text-white hover:text-gray-300 transition-colors">
+            <svg
+              width="32"
+              height="32"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+              <polyline points="16 6 12 2 8 6" />
+              <line x1="12" y1="2" x2="12" y2="15" />
+            </svg>
+            <span className="text-sm text-gray-400">Share</span>
+          </button>
+          <button onClick={onRetry} className="flex flex-col items-center gap-1 text-white hover:text-gray-300 transition-colors">
+            <svg
+              width="32"
+              height="32"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+            <span className="text-sm text-gray-400">New</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // ── Component ──────────────────────────────────────────────────────────────────
 
@@ -72,7 +265,10 @@ export default function Home() {
   const [opponentDisconnected, setOpponentDisconnected] = useState(false);
   const [results, setResults] = useState<GameResult[]>([]);
   const [winnerId, setWinnerId] = useState<string | null>(null);
-  const socketRef = useRef<Socket<ServerToClientEvents, ClientToServerEvents> | null>(null);
+  const socketRef = useRef<Socket<
+    ServerToClientEvents,
+    ClientToServerEvents
+  > | null>(null);
   const lastEmitRef = useRef(0);
   const timerBarRef = useRef<HTMLDivElement>(null);
 
@@ -122,29 +318,39 @@ export default function Home() {
   useEffect(() => {
     if (mode !== "multiplayer") return;
 
-    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({ path: "/socket.io" });
+    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({
+      path: "/socket.io",
+    });
     socketRef.current = socket;
 
     socket.on("connect", () => setMySocketId(socket.id ?? ""));
     socket.on("queue:waiting", () => setMpPhase("waiting"));
-    socket.on("room:created", ({ roomId }) => { setMyRoomId(roomId); setMpPhase("waiting"); });
+    socket.on("room:created", ({ roomId }) => {
+      setMyRoomId(roomId);
+      setMpPhase("waiting");
+    });
     socket.on("room:error", ({ message }) => setRoomError(message));
 
-    socket.on("game:countdown", ({ targetText, players: ps, countdownSeconds }) => {
-      setMpTargetText(targetText);
-      charRefs.current = new Array(targetText.length).fill(null);
-      setPlayers(ps);
-      setOpponentName(ps.find((p) => p.id !== socket.id)?.username ?? "Opponent");
-      setCountdownValue(countdownSeconds);
-      setMpPhase("countdown");
+    socket.on(
+      "game:countdown",
+      ({ targetText, players: ps, countdownSeconds }) => {
+        setMpTargetText(targetText);
+        charRefs.current = new Array(targetText.length).fill(null);
+        setPlayers(ps);
+        setOpponentName(
+          ps.find((p) => p.id !== socket.id)?.username ?? "Opponent",
+        );
+        setCountdownValue(countdownSeconds);
+        setMpPhase("countdown");
 
-      let remaining = countdownSeconds - 1;
-      const interval = setInterval(() => {
-        setCountdownValue(remaining);
-        remaining--;
-        if (remaining < 0) clearInterval(interval);
-      }, 1000);
-    });
+        let remaining = countdownSeconds - 1;
+        const interval = setInterval(() => {
+          setCountdownValue(remaining);
+          remaining--;
+          if (remaining < 0) clearInterval(interval);
+        }, 1000);
+      },
+    );
 
     socket.on("game:start", ({ startedAt }) => {
       setServerStartedAt(startedAt);
@@ -174,7 +380,7 @@ export default function Home() {
   useEffect(() => {
     if (wrapperRef.current) {
       lineHeightRef.current = parseFloat(
-        window.getComputedStyle(wrapperRef.current).lineHeight
+        window.getComputedStyle(wrapperRef.current).lineHeight,
       );
     }
   }, [mode, phase, mpPhase]);
@@ -197,12 +403,18 @@ export default function Home() {
       });
     }, 1000);
 
-    return () => { clearInterval(countdownInterval); };
+    return () => {
+      clearInterval(countdownInterval);
+    };
   }, [mode, phase]);
 
   // Practice text completion
   useEffect(() => {
-    if (mode === "practice" && phase === "playing" && typedChars.length >= PRACTICE_TEXT.length) {
+    if (
+      mode === "practice" &&
+      phase === "playing" &&
+      typedChars.length >= PRACTICE_TEXT.length
+    ) {
       endTimeRef.current = Date.now();
       setPhase("finished");
     }
@@ -211,14 +423,23 @@ export default function Home() {
   // ── Multiplayer timer ────────────────────────────────────────────────────────
 
   useEffect(() => {
-    if (mode !== "multiplayer" || mpPhase !== "playing" || serverStartedAt === 0) return;
+    if (
+      mode !== "multiplayer" ||
+      mpPhase !== "playing" ||
+      serverStartedAt === 0
+    )
+      return;
 
     const countdownInterval = setInterval(() => {
       const elapsed = (Date.now() - serverStartedAt) / 1000;
-      setMpTimeRemaining(Math.ceil(Math.max(0, GAME_DURATION_SECONDS - elapsed)));
+      setMpTimeRemaining(
+        Math.ceil(Math.max(0, GAME_DURATION_SECONDS - elapsed)),
+      );
     }, 1000);
 
-    return () => { clearInterval(countdownInterval); };
+    return () => {
+      clearInterval(countdownInterval);
+    };
   }, [mode, mpPhase, serverStartedAt]);
 
   // ── Caret position ───────────────────────────────────────────────────────────
@@ -234,11 +455,16 @@ export default function Home() {
     if (charEl && containerEl) {
       const charRect = charEl.getBoundingClientRect();
       const containerRect = containerEl.getBoundingClientRect();
-      setCaretPos({ left: charRect.left - containerRect.left, top: charRect.bottom - containerRect.top });
+      setCaretPos({
+        left: charRect.left - containerRect.left,
+        top: charRect.bottom - containerRect.top,
+      });
       const lineH = lineHeightRef.current;
       if (lineH > 0) {
         const caretTopInParagraph = charRect.top - containerRect.top;
-        setScrollOffset(Math.max(0, Math.floor(caretTopInParagraph / lineH) - 2) * lineH);
+        setScrollOffset(
+          Math.max(0, Math.floor(caretTopInParagraph / lineH) - 2) * lineH,
+        );
       }
     }
   }, [typedChars.length, mode, phase, mpPhase]);
@@ -251,7 +477,11 @@ export default function Home() {
     const handleKeyDown = (e: KeyboardEvent) => {
       setPressedKeys((prev) => new Set(prev).add(e.key.toUpperCase()));
 
-      if (e.key === "Tab") { e.preventDefault(); resetPractice(); return; }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        resetPractice();
+        return;
+      }
       if (phase === "finished") return;
 
       if (e.key === "Backspace" && e.ctrlKey) {
@@ -276,7 +506,9 @@ export default function Home() {
         e.preventDefault();
         if (phase === "idle") setPhase("playing");
         if (e.key !== PRACTICE_TEXT[typedChars.length]) {
-          setErrorKeys((prev) => new Set(prev).add(e.key === " " ? " " : e.key.toUpperCase()));
+          setErrorKeys((prev) =>
+            new Set(prev).add(e.key === " " ? " " : e.key.toUpperCase()),
+          );
         }
         setTypedChars((prev) => prev + e.key);
       }
@@ -284,8 +516,16 @@ export default function Home() {
 
     const handleKeyUp = (e: KeyboardEvent) => {
       const k = e.key === " " ? " " : e.key.toUpperCase();
-      setPressedKeys((prev) => { const s = new Set(prev); s.delete(k); return s; });
-      setErrorKeys((prev) => { const s = new Set(prev); s.delete(k); return s; });
+      setPressedKeys((prev) => {
+        const s = new Set(prev);
+        s.delete(k);
+        return s;
+      });
+      setErrorKeys((prev) => {
+        const s = new Set(prev);
+        s.delete(k);
+        return s;
+      });
     };
 
     window.addEventListener("keydown", handleKeyDown);
@@ -298,17 +538,25 @@ export default function Home() {
 
   // ── Multiplayer progress emitter ─────────────────────────────────────────────
 
-  const emitProgress = useCallback((chars: string, text: string) => {
-    if (!socketRef.current) return;
-    const now = Date.now();
-    if (now - lastEmitRef.current < PROGRESS_THROTTLE_MS) return;
-    lastEmitRef.current = now;
-    const correct = chars.split("").filter((c, i) => c === text[i]).length;
-    const elapsedMin = (now - serverStartedAt) / 60_000;
-    const wpm = elapsedMin > 0 ? Math.round(correct / 5 / elapsedMin) : 0;
-    const accuracy = chars.length > 0 ? Math.round((correct / chars.length) * 100) : 0;
-    socketRef.current.emit("game:progress", { typedChars: chars.length, wpm, accuracy });
-  }, [serverStartedAt]);
+  const emitProgress = useCallback(
+    (chars: string, text: string) => {
+      if (!socketRef.current) return;
+      const now = Date.now();
+      if (now - lastEmitRef.current < PROGRESS_THROTTLE_MS) return;
+      lastEmitRef.current = now;
+      const correct = chars.split("").filter((c, i) => c === text[i]).length;
+      const elapsedMin = (now - serverStartedAt) / 60_000;
+      const wpm = elapsedMin > 0 ? Math.round(correct / 5 / elapsedMin) : 0;
+      const accuracy =
+        chars.length > 0 ? Math.round((correct / chars.length) * 100) : 0;
+      socketRef.current.emit("game:progress", {
+        typedChars: chars.length,
+        wpm,
+        accuracy,
+      });
+    },
+    [serverStartedAt],
+  );
 
   // ── Multiplayer keyboard handler ─────────────────────────────────────────────
 
@@ -317,7 +565,10 @@ export default function Home() {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       setPressedKeys((prev) => new Set(prev).add(e.key.toUpperCase()));
-      if (e.key === "Tab") { e.preventDefault(); return; }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        return;
+      }
 
       if (e.key === "Backspace" && e.ctrlKey) {
         e.preventDefault();
@@ -348,14 +599,18 @@ export default function Home() {
       if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         if (e.key !== mpTargetText[typedCharsRef.current.length]) {
-          setErrorKeys((prev) => new Set(prev).add(e.key === " " ? " " : e.key.toUpperCase()));
+          setErrorKeys((prev) =>
+            new Set(prev).add(e.key === " " ? " " : e.key.toUpperCase()),
+          );
         }
         setTypedChars((prev) => {
           const next = prev + e.key;
           typedCharsRef.current = next;
           emitProgress(next, mpTargetText);
           if (next.length >= mpTargetText.length && socketRef.current) {
-            const correct = next.split("").filter((c, i) => c === mpTargetText[i]).length;
+            const correct = next
+              .split("")
+              .filter((c, i) => c === mpTargetText[i]).length;
             const elapsed = (Date.now() - serverStartedAt) / 60_000;
             const wpm = elapsed > 0 ? Math.round(correct / 5 / elapsed) : 0;
             const accuracy = Math.round((correct / next.length) * 100);
@@ -368,8 +623,16 @@ export default function Home() {
 
     const handleKeyUp = (e: KeyboardEvent) => {
       const k = e.key === " " ? " " : e.key.toUpperCase();
-      setPressedKeys((prev) => { const s = new Set(prev); s.delete(k); return s; });
-      setErrorKeys((prev) => { const s = new Set(prev); s.delete(k); return s; });
+      setPressedKeys((prev) => {
+        const s = new Set(prev);
+        s.delete(k);
+        return s;
+      });
+      setErrorKeys((prev) => {
+        const s = new Set(prev);
+        s.delete(k);
+        return s;
+      });
     };
 
     window.addEventListener("keydown", handleKeyDown);
@@ -398,7 +661,10 @@ export default function Home() {
   const handleJoinRoom = () => {
     if (!username.trim() || !roomCodeInput.trim()) return;
     setRoomError("");
-    socketRef.current?.emit("room:join", { username: username.trim(), roomId: roomCodeInput.trim() });
+    socketRef.current?.emit("room:join", {
+      username: username.trim(),
+      roomId: roomCodeInput.trim(),
+    });
   };
 
   const handleCancel = () => {
@@ -410,7 +676,8 @@ export default function Home() {
 
   // ── Derived values ───────────────────────────────────────────────────────────
 
-  const activeTimeRemaining = mode === "practice" ? timeRemaining : mpTimeRemaining;
+  const activeTimeRemaining =
+    mode === "practice" ? timeRemaining : mpTimeRemaining;
   const showTimerBar =
     (mode === "practice" && phase === "playing") ||
     (mode === "multiplayer" && mpPhase === "playing");
@@ -426,18 +693,24 @@ export default function Home() {
     let rafId: number;
     const tick = () => {
       if (timerBarRef.current) {
-        const startTime = mode === "practice" ? startTimeRef.current : serverStartedAt;
+        const startTime =
+          mode === "practice" ? startTimeRef.current : serverStartedAt;
         const elapsed = (Date.now() - startTime) / 1000;
-        const pct = Math.max(0, (GAME_DURATION_SECONDS - elapsed) / GAME_DURATION_SECONDS) * 100;
+        const pct =
+          Math.max(
+            0,
+            (GAME_DURATION_SECONDS - elapsed) / GAME_DURATION_SECONDS,
+          ) * 100;
         timerBarRef.current.style.width = `${pct}%`;
       }
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
+    const timerBar = timerBarRef.current;
     return () => {
       cancelAnimationFrame(rafId);
-      if (timerBarRef.current) timerBarRef.current.style.width = "100%";
+      if (timerBar) timerBar.style.width = "100%";
     };
   }, [showTimerBar, mode, serverStartedAt]);
 
@@ -446,13 +719,21 @@ export default function Home() {
     (mode === "multiplayer" && mpPhase === "playing");
 
   // Practice WPM uses actual elapsed time, not a hardcoded constant
-  const practiceCorrect = typedChars.split("").filter((c, i) => c === PRACTICE_TEXT[i]).length;
-  const practiceElapsedMin = endTimeRef.current > 0
-    ? (endTimeRef.current - startTimeRef.current) / 60_000
-    : GAME_DURATION_SECONDS / 60;
-  const practiceWpm = practiceElapsedMin > 0 ? Math.round(practiceCorrect / 5 / practiceElapsedMin) : 0;
+  const practiceCorrect = typedChars
+    .split("")
+    .filter((c, i) => c === PRACTICE_TEXT[i]).length;
+  const practiceElapsedMin =
+    endTimeRef.current > 0
+      ? (endTimeRef.current - startTimeRef.current) / 60_000
+      : GAME_DURATION_SECONDS / 60;
+  const practiceWpm =
+    practiceElapsedMin > 0
+      ? Math.round(practiceCorrect / 5 / practiceElapsedMin)
+      : 0;
   const practiceAccuracy =
-    typedChars.length > 0 ? Math.round((practiceCorrect / typedChars.length) * 100) : 0;
+    typedChars.length > 0
+      ? Math.round((practiceCorrect / typedChars.length) * 100)
+      : 0;
 
   // ── Render ───────────────────────────────────────────────────────────────────
 
@@ -469,32 +750,54 @@ export default function Home() {
 
       {/* Header */}
       <header className="flex items-center justify-between px-12 py-6">
-        <div className="flex items-center gap-3">
-          <Logo3D />
-          <div className="flex items-center gap-2">
-            <span className="text-xl font-semibold leading-tight">Type<br />Royale</span>
-            <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-medium text-white">beta</span>
-          </div>
-        </div>
+        <Image
+          src="/home-logo.png"
+          alt="Type Royale"
+          width={200}
+          height={60}
+          priority
+        />
         <nav className="flex items-center gap-10">
-          <a href="#" className="text-sm font-medium text-gray-900 hover:text-gray-600">Play</a>
-          <a href="#" className="text-sm font-medium text-gray-900 hover:text-gray-600">Help</a>
-          <a href="#" className="text-sm font-medium text-gray-900 hover:text-gray-600">About</a>
-          <a href="#" className="text-sm font-medium text-gray-900 hover:text-gray-600">Settings</a>
+          <a
+            href="#"
+            className="text-sm font-medium text-gray-900 hover:text-gray-600"
+          >
+            Play
+          </a>
+          <a
+            href="#"
+            className="text-sm font-medium text-gray-900 hover:text-gray-600"
+          >
+            Help
+          </a>
+          <a
+            href="#"
+            className="text-sm font-medium text-gray-900 hover:text-gray-600"
+          >
+            About
+          </a>
+          <a
+            href="#"
+            className="text-sm font-medium text-gray-900 hover:text-gray-600"
+          >
+            Settings
+          </a>
         </nav>
       </header>
 
       <main className="flex flex-col items-center px-12 pt-12">
         {/* Timer display — invisible when not playing, to preserve layout */}
         <div className={`mb-6 ${showTimerBar ? "visible" : "invisible"}`}>
-          <span className={`text-4xl font-bold ${activeTimeRemaining <= 5 ? "text-red-500" : "text-gray-900"}`}>
+          <span
+            className={`text-4xl font-bold ${activeTimeRemaining <= 5 ? "text-red-500" : "text-gray-900"}`}
+          >
             {activeTimeRemaining}
           </span>
           <span className="ml-1 text-gray-500">s</span>
         </div>
 
         {/* Mode toggle */}
-        <div className="mb-8 flex rounded-full bg-gray-900 p-1">
+        <div className="mb-8 flex rounded-full bg-[#181818] p-1">
           <button
             className={`rounded-full px-6 py-2 text-sm font-medium transition-colors ${mode === "practice" ? "bg-white text-gray-900" : "text-white"}`}
             onClick={() => handleSwitchMode("practice")}
@@ -513,40 +816,31 @@ export default function Home() {
 
         {mode === "practice" && (
           <>
-            {phase === "finished" ? (
-              <div className="mb-12 text-center">
-                <h2 className="mb-6 text-3xl font-bold text-gray-900">Results</h2>
-                <div className="mb-8 flex gap-12">
-                  <div>
-                    <p className="text-5xl font-bold text-emerald-500">{practiceWpm}</p>
-                    <p className="text-sm text-gray-500">WPM</p>
-                  </div>
-                  <div>
-                    <p className="text-5xl font-bold text-gray-900">{practiceAccuracy}%</p>
-                    <p className="text-sm text-gray-500">Accuracy</p>
-                  </div>
-                </div>
-                <p className="text-gray-500">
-                  Press <span className="rounded bg-gray-200 px-2 py-1 font-mono">Tab</span> to restart
-                </p>
+            <div className="mb-12 max-w-7xl text-left">
+              <div
+                ref={wrapperRef}
+                className="overflow-hidden text-5xl leading-relaxed"
+                style={{ height: "3lh" }}
+              >
+                <TextDisplay
+                  text={PRACTICE_TEXT}
+                  typedChars={typedChars}
+                  scrollOffset={scrollOffset}
+                  caretPos={caretPos}
+                  containerRef={textContainerRef}
+                  onCharRef={(i, el) => {
+                    charRefs.current[i] = el;
+                  }}
+                />
               </div>
-            ) : (
-              <div className="mb-12 max-w-7xl text-left">
-                <div
-                  ref={wrapperRef}
-                  className="overflow-hidden text-4xl leading-relaxed"
-                  style={{ height: "3lh" }}
-                >
-                  <TextDisplay
-                    text={PRACTICE_TEXT}
-                    typedChars={typedChars}
-                    scrollOffset={scrollOffset}
-                    caretPos={caretPos}
-                    containerRef={textContainerRef}
-                    onCharRef={(i, el) => { charRefs.current[i] = el; }}
-                  />
-                </div>
-              </div>
+            </div>
+            {phase === "finished" && (
+              <PracticeResultsCard
+                wpm={practiceWpm}
+                accuracy={practiceAccuracy}
+                typedChars={typedChars}
+                onRetry={resetPractice}
+              />
             )}
           </>
         )}
@@ -589,7 +883,9 @@ export default function Home() {
                 caretPos={caretPos}
                 wrapperRef={wrapperRef}
                 containerRef={textContainerRef}
-                onCharRef={(i, el) => { charRefs.current[i] = el; }}
+                onCharRef={(i, el) => {
+                  charRefs.current[i] = el;
+                }}
                 opponentName={opponentName}
                 opponentDisconnected={opponentDisconnected}
                 opponentProgress={opponentProgress}

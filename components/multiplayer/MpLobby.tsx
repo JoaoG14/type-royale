@@ -42,7 +42,7 @@ export function MpLobby({
         <button
           onClick={() => onLobbyModeChange("random")}
           className={`flex-1 rounded-full py-2 text-sm font-medium transition-colors ${
-            lobbyMode === "random" ? "bg-gray-900 text-white" : "text-gray-600 hover:text-gray-900"
+            lobbyMode === "random" ? "bg-[#181818] text-white" : "text-gray-600 hover:text-gray-900"
           }`}
         >
           Random
@@ -50,7 +50,7 @@ export function MpLobby({
         <button
           onClick={() => onLobbyModeChange("private")}
           className={`flex-1 rounded-full py-2 text-sm font-medium transition-colors ${
-            lobbyMode === "private" ? "bg-gray-900 text-white" : "text-gray-600 hover:text-gray-900"
+            lobbyMode === "private" ? "bg-[#181818] text-white" : "text-gray-600 hover:text-gray-900"
           }`}
         >
           Private Room
@@ -70,7 +70,7 @@ export function MpLobby({
           <button
             onClick={onCreateRoom}
             disabled={!username.trim()}
-            className="w-full rounded-lg bg-gray-900 py-3 text-sm font-semibold text-white hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-full rounded-lg bg-[#181818] py-3 text-sm font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Create Room
           </button>

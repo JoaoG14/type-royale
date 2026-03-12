@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Poppins, Roboto_Mono } from "next/font/google";
+import { Poppins, Roboto_Mono, Bebas_Neue } from "next/font/google";
 import "./globals.css";
 
 const poppins = Poppins({
@@ -14,6 +14,12 @@ const robotoMono = Roboto_Mono({
   weight: ["400", "500", "600"],
 });
 
+const bebasNeue = Bebas_Neue({
+  variable: "--font-bebas-neue",
+  subsets: ["latin"],
+  weight: "400",
+});
+
 export const metadata: Metadata = {
   title: "Type Royale",
   description: "A competitive typing game",
@@ -26,7 +32,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${poppins.variable} ${robotoMono.variable} antialiased`}>
+      <body className={`${poppins.variable} ${robotoMono.variable} ${bebasNeue.variable} antialiased`}>
         {children}
       </body>
     </html>

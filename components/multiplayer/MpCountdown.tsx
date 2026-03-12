@@ -29,7 +29,7 @@ export function MpCountdown({
         ))}
       </div>
 
-      <div className="flex h-32 w-32 items-center justify-center rounded-full bg-gray-900">
+      <div className="flex h-32 w-32 items-center justify-center rounded-full bg-[#181818]">
         <span className="text-6xl font-bold text-white">
           {countdownValue > 0 ? countdownValue : "GO!"}
         </span>
