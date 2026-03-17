@@ -163,7 +163,7 @@ function PracticeResultsCard({
         <div className="flex items-center gap-14">
           <button
             onClick={onRetry}
-            className="flex flex-col items-center gap-1 text-white hover:text-gray-300 transition-colors"
+            className="group flex flex-col items-center gap-1 text-white hover:bg-white/10 active:scale-95 transition-all rounded-xl px-4 py-2 cursor-pointer"
           >
             <svg
               width="32"
@@ -178,9 +178,9 @@ function PracticeResultsCard({
               <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
               <path d="M3 3v5h5" />
             </svg>
-            <span className="text-sm text-gray-400">retry</span>
+            <span className="text-sm text-gray-400 group-hover:text-white transition-colors">retry</span>
           </button>
-          <button onClick={handleShare} className="flex flex-col items-center gap-1 text-white hover:text-gray-300 transition-colors">
+          <button onClick={handleShare} className="group flex flex-col items-center gap-1 text-white hover:bg-white/10 active:scale-95 transition-all rounded-xl px-4 py-2 cursor-pointer">
             <svg
               width="32"
               height="32"
@@ -195,9 +195,9 @@ function PracticeResultsCard({
               <polyline points="16 6 12 2 8 6" />
               <line x1="12" y1="2" x2="12" y2="15" />
             </svg>
-            <span className="text-sm text-gray-400">Share</span>
+            <span className="text-sm text-gray-400 group-hover:text-white transition-colors">Share</span>
           </button>
-          <button onClick={onRetry} className="flex flex-col items-center gap-1 text-white hover:text-gray-300 transition-colors">
+          <button onClick={onRetry} className="group flex flex-col items-center gap-1 text-white hover:bg-white/10 active:scale-95 transition-all rounded-xl px-4 py-2 cursor-pointer">
             <svg
               width="32"
               height="32"
@@ -210,7 +210,7 @@ function PracticeResultsCard({
             >
               <polyline points="9 18 15 12 9 6" />
             </svg>
-            <span className="text-sm text-gray-400">New</span>
+            <span className="text-sm text-gray-400 group-hover:text-white transition-colors">New</span>
           </button>
         </div>
       </div>

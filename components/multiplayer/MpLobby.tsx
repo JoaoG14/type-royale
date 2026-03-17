@@ -67,13 +67,21 @@ export function MpLobby({
         </button>
       ) : (
         <div className="space-y-3">
-          <button
-            onClick={onCreateRoom}
-            disabled={!username.trim()}
-            className="w-full rounded-lg bg-[#181818] py-3 text-sm font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Create Room
-          </button>
+          <div>
+            <p className="mb-1 text-xs font-medium uppercase tracking-wider text-gray-400">Create</p>
+            <button
+              onClick={onCreateRoom}
+              disabled={!username.trim()}
+              className="w-full rounded-lg bg-[#181818] py-3 text-sm font-semibold text-white hover:bg-[#2a2a2a] disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Create Room
+            </button>
+          </div>
+          <div className="relative flex items-center gap-3 py-1">
+            <div className="h-px flex-1 bg-gray-200" />
+            <span className="text-xs font-medium text-gray-400">or join a room</span>
+            <div className="h-px flex-1 bg-gray-200" />
+          </div>
           <div className="flex gap-2">
             <input
               type="text"
