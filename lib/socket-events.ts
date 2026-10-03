@@ -52,7 +52,7 @@ export const COUNTDOWN_SECONDS = 3;
 export const PROGRESS_THROTTLE_MS = 300;
 
 export const TARGET_TEXTS = [
-  "tudo existir circuito realizar tanto porque o chegar saber conseguir problema ficar isso parte pai vez certo pequeno achar tão trabalho poder circuito acreditar possível de pouco verdade tudo primeiro importante",
-  "casa mão vida tempo lugar mundo olhar falar criar pensar junto dizer caminhar aprender sonhar esperar crescer lembrar sentir encontrar seguir abrir correr ouvir começar tentar passar buscar viver escrever",
-  "conhecimento liberdade esperança futuro presente passado momento instante memória alegria tristeza amor ódio medo coragem força fraqueza vitória derrota sonho realidade fantasia verdade mentira",
+  "the be to of and a in that have i it for not on with he as you do at this but his by from they we say her she",
+  "or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take",
+  "people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way",
 ];

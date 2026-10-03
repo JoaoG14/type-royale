@@ -16,6 +16,26 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Multiplayer demo opponent
+
+Create a private multiplayer room in the browser, then run the development-only
+opponent with the displayed room code:
+
+```bash
+npm run demo:opponent -- ABC123
+```
+
+After a three-second delay, the opponent joins as `Demo Rival`, types at about 42
+WPM, and disconnects when the match ends. Keep `npm run dev` running in a separate
+terminal while using it.
+
+If port 3000 is occupied, run both processes on another local port:
+
+```bash
+PORT=3100 npm run dev
+TYPE_ROYALE_URL=http://localhost:3100 npm run demo:opponent -- ABC123
+```
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

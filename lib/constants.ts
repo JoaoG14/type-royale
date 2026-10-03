@@ -1,5 +1,5 @@
 export const PRACTICE_TEXT =
-  "tudo existir circuito realizar tanto porque o chegar saber conseguir problema ficar isso parte pai vez certo pequeno achar tão trabalho poder circuito acreditar possível de pouco verdade tudo primeiro importante";
+  "the be to of and a in that have i it for not on with he as you do at this but his by from they we say her she";
 
 export const KEYBOARD_ROWS = [
   ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "←"],
