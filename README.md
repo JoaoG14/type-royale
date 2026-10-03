@@ -20,6 +20,23 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Analytics
+
+PostHog starts in `instrumentation-client.ts` and sends page views, page leaves,
+and automatic interaction events to the Type Royale project (US Cloud, project
+643977). Anonymous visitors do not create identified person profiles. Input
+values are masked in session replay; recording availability follows the project's
+PostHog settings and billing limit.
+
+The public, write-only project token is included so deployment needs no extra
+configuration. To use another project, set `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`
+and `NEXT_PUBLIC_POSTHOG_HOST` before building. Set the token to an empty string
+to disable PostHog. Never use a personal or secret API key here.
+
+Events include `environment` (`development` or `production`) so local verification
+can be filtered out. This setup follows the
+[PostHog Next.js integration](https://posthog.com/docs/libraries/next-js).
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
