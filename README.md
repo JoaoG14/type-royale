@@ -1,73 +1,62 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Type Royale
 
-## Getting Started
+**English** · [Português (Brasil)](README.pt-BR.md)
 
-First, run the development server:
+Type Royale is a browser typing game. You have 15 seconds to type as much of a passage as you can. Practice on your own or race another player on the same text.
+
+- **Practice** shows your speed in words per minute (WPM), accuracy, and a keyboard heatmap of the keys you used most.
+- **Multiplayer → Random** pairs you with the next available player.
+- **Multiplayer → Private Room** lets you invite a friend with a six-character code.
+
+## Run locally
+
+With Node.js and npm installed, run these commands from the repository root.
 
 ```bash
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [localhost:3000](http://localhost:3000). The development command starts Next.js and Socket.IO together.
 
-## Multiplayer demo opponent
+## Try a race with a demo opponent
 
-Create a private multiplayer room in the browser, then run the development-only
-opponent with the displayed room code:
+Choose **Multiplayer → Private Room → Create Room**. Keep the server running and open a second terminal. Replace `ABC123` with the code on your screen.
 
 ```bash
 npm run demo:opponent -- ABC123
 ```
 
-After a three-second delay, the opponent joins as `Demo Rival`, types at about 42
-WPM, and disconnects when the match ends. Keep `npm run dev` running in a separate
-terminal while using it.
+After three seconds, [Demo Rival](scripts/demo-opponent.ts) joins the room, types at about 42 WPM, and disconnects when the race ends.
 
-If port 3000 is occupied, run both processes on another local port:
+If port 3000 is busy, start the server on another port and point the opponent at the same address. Run each command in a separate terminal.
 
 ```bash
 PORT=3100 npm run dev
 TYPE_ROYALE_URL=http://localhost:3100 npm run demo:opponent -- ABC123
 ```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## How multiplayer works
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The [React client](app/page.tsx) measures speed and accuracy as you type. The [Node.js server](server.ts) keeps the matchmaking queue and rooms in memory. Once both players join, it sends them the same passage and starts a three-second countdown.
+
+During the race, each client sends its character count, speed, and accuracy to the server, which relays them to the opponent. The race ends when time runs out or both players finish. The player with the highest WPM wins. Equal scores mean a draw.
+
+The client and server share [TypeScript event definitions and timing constants](lib/socket-events.ts).
+
+## Production
+
+```bash
+npm run build
+npm start
+```
+
+Multiplayer needs a running Node.js process for Socket.IO. Use `npm start` to launch the custom server. Restarting it clears active rooms and the matchmaking queue.
 
 ## Analytics
 
-PostHog starts in `instrumentation-client.ts` and sends page views, page leaves,
-and automatic interaction events to the Type Royale project (US Cloud, project
-643977). Anonymous visitors do not create identified person profiles. Input
-values are masked in session replay; recording availability follows the project's
-PostHog settings and billing limit.
+[PostHog](https://posthog.com/docs/libraries/next-js) starts in [`instrumentation-client.ts`](instrumentation-client.ts). It records page views, page exits, and interaction events in the Type Royale project (US Cloud, project 643977). Anonymous visitors do not get identified profiles. Session replay masks input values and depends on the project's recording settings and billing limit.
 
-The public, write-only project token is included so deployment needs no extra
-configuration. To use another project, set `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`
-and `NEXT_PUBLIC_POSTHOG_HOST` before building. Set the token to an empty string
-to disable PostHog. Never use a personal or secret API key here.
+The included project token is public and write-only. To use another project, set `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` and `NEXT_PUBLIC_POSTHOG_HOST` before building. Set the token to an empty string to disable analytics. Never put a personal or secret API key in these variables.
 
-Events include `environment` (`development` or `production`) so local verification
-can be filtered out. This setup follows the
-[PostHog Next.js integration](https://posthog.com/docs/libraries/next-js).
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Each event includes an `environment` property so you can filter out development traffic.
